@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>custom-openclaw-channel 核心流程速览</title>
+  <meta name="description" content="梳理 custom-openclaw-channel 的 provider 注册流程、client 到 provider 的调用流程，以及管理台关键功能。" />
+  <style>
+    :root {
+      --bg: #07111f;
+      --bg2: #0c1b31;
+      --card: rgba(10, 19, 34, 0.78);
+      --card2: rgba(13, 27, 49, 0.92);
+      --line: rgba(148, 163, 184, 0.18);
+      --text: #e5eefc;
+      --muted: #9fb1c9;
+      --accent: #7dd3fc;
+      --accent2: #a78bfa;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+      --shadow: 0 18px 50px rgba(0,0,0,.36);
+      --radius: 20px;
+      --radius-sm: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(125, 211, 252, .18), transparent 26%),
+        radial-gradient(circle at top right, rgba(167, 139, 250, .14), transparent 28%),
+        linear-gradient(180deg, var(--bg), #050a13 64%);
+      min-height: 100vh;
+      line-height: 1.65;
+    }
+
+    a { color: inherit; }
+    code, pre { font-family: var(--mono); }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 20px 56px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 20px;
+      align-items: stretch;
+      margin-bottom: 22px;
+    }
+
+    .panel, .card, .flow, .note {
+      background: linear-gradient(180deg, rgba(12, 23, 39, .94), rgba(8, 15, 28, .92));
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .hero-main {
+      padding: 30px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-main::after {
+      content: "";
+      position: absolute;
+      inset: auto -40px -60px auto;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(125, 211, 252, .18), transparent 68%);
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(30px, 5vw, 52px);
+      line-height: 1.08;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: #d7e4f7;
+      max-width: 62ch;
+      margin-bottom: 18px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 18px 0 4px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, .09);
+      border: 1px solid rgba(148, 163, 184, .14);
+      color: #dce8fa;
+      font-size: 13px;
+    }
+
+    .hero-side {
+      padding: 22px;
+      display: grid;
+      gap: 12px;
+      align-content: start;
+    }
+
+    .metric {
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(20, 34, 59, .88), rgba(11, 18, 31, .9));
+      border: 1px solid rgba(148, 163, 184, .14);
+    }
+
+    .metric .label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+    .metric .value { font-size: 18px; font-weight: 700; }
+    .metric .desc { color: #c9d7ea; font-size: 13px; margin-top: 6px; }
+
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 16px 0 22px;
+    }
+
+    .toc a {
+      text-decoration: none;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(148,163,184,.14);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .grid3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+
+    .card {
+      padding: 20px;
+    }
+
+    .card h2, .section h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+    }
+
+    .card h3 {
+      margin: 16px 0 8px;
+      font-size: 15px;
+      color: #dce8fa;
+    }
+
+    .small {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: -4px;
+    }
+
+    ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+    }
+    li { margin: 7px 0; color: #dbe7f6; }
+
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .step {
+      background: linear-gradient(180deg, rgba(18, 31, 54, .92), rgba(10, 18, 31, .92));
+      border: 1px solid rgba(148, 163, 184, .14);
+      border-radius: 18px;
+      padding: 14px 12px;
+      min-height: 112px;
+    }
+
+    .step .num {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: inline-grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(125, 211, 252, .25), rgba(167, 139, 250, .25));
+      color: #fff;
+      font-weight: 700;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+
+    .step strong { display: block; margin-bottom: 4px; }
+    .step span { color: var(--muted); font-size: 13px; }
+
+    .section {
+      margin-top: 22px;
+      padding: 24px;
+    }
+
+    .section-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 14px;
+    }
+
+    .flow {
+      padding: 18px;
+    }
+
+    .flow h3 {
+      margin: 0 0 8px;
+      font-size: 18px;
+    }
+
+    .flow .tag {
+      display: inline-block;
+      margin-bottom: 10px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(125, 211, 252, .12);
+      color: #c6f0ff;
+      font-size: 12px;
+      border: 1px solid rgba(125, 211, 252, .16);
+    }
+
+    .example {
+      margin-top: 12px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(148,163,184,.16);
+      background: rgba(3, 7, 18, .92);
+    }
+
+    .example .head {
+      padding: 10px 14px;
+      background: rgba(255,255,255,.04);
+      border-bottom: 1px solid rgba(148,163,184,.12);
+      color: #cbd8ea;
+      font-size: 13px;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      overflow: auto;
+      font-size: 13px;
+      color: #dce7f8;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .callout {
+      margin-top: 14px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      border: 1px solid rgba(52, 211, 153, .22);
+      background: linear-gradient(180deg, rgba(16, 56, 45, .5), rgba(9, 20, 31, .88));
+      color: #dbfff0;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.1fr .9fr;
+      gap: 18px;
+      margin-top: 14px;
+    }
+
+    .timeline {
+      display: grid;
+      gap: 12px;
+    }
+
+    .timeline .item {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(148,163,184,.14);
+    }
+
+    .timeline .item b {
+      display: block;
+      margin-bottom: 4px;
+      color: #f4f8ff;
+    }
+
+    .timeline .item p {
+      margin: 0;
+      color: #bbcae0;
+      font-size: 14px;
+    }
+
+    .footer {
+      margin-top: 20px;
+      padding: 20px 24px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .footer code { color: #d7e4f7; }
+
+    @media (max-width: 980px) {
+      .hero, .grid3, .section-grid, .two-col, .stepper { grid-template-columns: 1fr; }
+      .wrap { padding-inline: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <section class="panel hero-main">
+        <div class="eyebrow">custom-openclaw-channel · 核心流程速览</div>
+        <h1>把它理解成一个“<span style="color: var(--accent)">注册中心 + 受控调用网关 + 管理台</span>”。</h1>
+        <p class="subtitle">
+          这页只抓最核心的实现思路：provider 怎么注册、client 怎么被授权后调用 provider、管理台到底管什么。内容基于当前仓库代码和文档整理，尽量讲流程，不抠源码细节。
+        </p>
+        <div class="chips">
+          <span class="chip">Provider 注册：<strong>WS /ws</strong></span>
+          <span class="chip">Caller 调用：<strong>REST + 反向 WS</strong></span>
+          <span class="chip">管理台：<strong>Token / Capability / Audit</strong></span>
+          <span class="chip">状态判定：<strong>心跳 + offlineThreshold</strong></span>
+        </div>
+        <div class="callout">
+          <strong>一句话：</strong>对外暴露的是 capability，不是 provider 内部 skill；调用方只能看到自己 token scope 内的能力和在线 target，真正的路由、限流、审计都在 Gateway 收口。
+        </div>
+      </section>
+
+      <aside class="panel hero-side">
+        <div class="metric">
+          <div class="label">provider 注册边界</div>
+          <div class="value">registration token + heartbeat</div>
+          <div class="desc">只有带正确 token 的 register/heartbeat 才会被 upsert 到 registry。</div>
+        </div>
+        <div class="metric">
+          <div class="label">client 调用边界</div>
+          <div class="value">caller token + scope + rate limit</div>
+          <div class="desc">先认证，再看权限，再限流，最后才允许 invoke。</div>
+        </div>
+        <div class="metric">
+          <div class="label">管理台边界</div>
+          <div class="value">只做控制面，不做 runtime 凭证</div>
+          <div class="desc">admin token 能管理、能看、能配，但不能冒充 runtime caller。</div>
+        </div>
+      </aside>
+    </div>
+
+    <nav class="toc panel" aria-label="目录">
+      <a href="#provider">1. Provider 注册流程</a>
+      <a href="#client">2. Client 到 Provider 的调用流程</a>
+      <a href="#console">3. 管理台关键功能</a>
+      <a href="#sources">参考文件</a>
+    </nav>
+
+    <section class="panel section">
+      <h2>整体链路先看这 5 步</h2>
+      <p class="small">一眼看懂数据怎么流，不用先陷进代码细节。</p>
+      <div class="stepper">
+        <div class="step">
+          <div class="num">1</div>
+          <strong>Provider 启动</strong>
+          <span>扫描 skill roots，拼出 capability snapshot。</span>
+        </div>
+        <div class="step">
+          <div class="num">2</div>
+          <strong>Gateway 收注册</strong>
+          <span>WebSocket /ws 校验 registration token，ack 并入 registry。</span>
+        </div>
+        <div class="step">
+          <div class="num">3</div>
+          <strong>Caller 先鉴权</strong>
+          <span>Bearer token 命中后，再按 scope、状态、限流做 policy 校验。</span>
+        </div>
+        <div class="step">
+          <div class="num">4</div>
+          <strong>Gateway 反向路由</strong>
+          <span>把 invoke frame 发给在线 provider instance，再等 result / error。</span>
+        </div>
+        <div class="step">
+          <div class="num">5</div>
+          <strong>控制台看全链路</strong>
+          <span>登录、bootstrap、token 管理、能力目录、审计、诊断都在这里。</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="provider" class="panel section">
+      <h2>1) Provider agent 的注册流程</h2>
+      <p class="small">核心是：先把 provider 侧能对外说什么讲清楚，再让 Gateway 决定它能不能上线。</p>
+
+      <div class="section-grid">
+        <div class="flow">
+          <span class="tag">实现思路</span>
+          <ul>
+            <li><strong>启动时先扫描 skill。</strong> channel host 会扫描 skill roots，并按 allowlist / glob / open 决定哪些 skill 真的可见。</li>
+            <li><strong>只为命中的 binding 生成 contract。</strong> capability binding 必须绑定到已暴露的 skill，避免“配置了 capabilityId，但实际上没有对应实现”。</li>
+            <li><strong>注册快照里同时带状态与能力。</strong> 包含 agentId、agentName、instanceId、backend、skills、skillCatalog、capabilityContracts、支持的协议等。</li>
+            <li><strong>Gateway 用 registration token 控入口。</strong> register / heartbeat 都走同一条 <code>/ws</code>，token 不对直接拒绝。</li>
+            <li><strong>心跳就是续租。</strong> heartbeat 会刷新 lastSeenAt，Gateway 根据 offlineThreshold 做在线/离线判断。</li>
+          </ul>
+
+          <div class="example">
+            <div class="head">注册帧示例</div>
+<pre>{
+  "type": "register",
+  "token": "&lt;provider-registration-token&gt;",
+  "registration": {
+    "instanceId": "provider-b-instance",
+    "agentId": "openclaw-custom-b",
+    "agentName": "OpenClaw Custom Channel Instance B",
+    "capabilities": {
+      "skills": ["middleware-kb-query-demo"],
+      "capabilityContracts": [
+        {
+          "capabilityId": "middleware.kb.query",
+          "status": "published",
+          "invoke": {
+            "targetType": "reverse_invoke",
+            "skillName": "middleware-kb-query-demo"
+          }
+        }
+      ]
+    }
+  }
+}</pre>
+          </div>
+        </div>
+
+        <div class="flow">
+          <span class="tag">交互结果</span>
+          <ul>
+            <li>Gateway 返回 <code>ack</code>，把 instance 记入 registry。</li>
+            <li>在线实例才会进入 capability registry；离线后能力会从动态目录里消失。</li>
+            <li>UI 侧通过 bootstrap + instance.updated / instance.offline 实时刷新。</li>
+            <li>同一个 connectionId 断开时，会把 pending 调用和该 instance 的在线状态一起收掉。</li>
+          </ul>
+
+          <div class="example">
+            <div class="head">Gateway 响应与状态维护</div>
+<pre>{
+  "type": "ack",
+  "instanceId": "provider-b-instance"
+}
+
+// 维护项
+lastSeenAt
+connectionId
+status = online / offline
+offlineThresholdMs = 30000</pre>
+          </div>
+
+          <div class="callout">
+            这套设计的关键不是“注册成功”，而是“注册后可控”：只让被绑定、被发布、在线的 capability 进入对外目录。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="client" class="panel section">
+      <h2>2) Client 到 Provider 的调用流程</h2>
+      <p class="small">默认以 capability invoke 为主；runtime agent message / ACP 是另外一条受控面，但授权、限流、审计的思路一致。</p>
+
+      <div class="two-col">
+        <div class="flow">
+          <span class="tag">实现思路</span>
+          <ul>
+            <li><strong>先认证，再授权。</strong> Authorization header 先命中 capability key store，检查 active / revoked / expired。</li>
+            <li><strong>再做 scope 和状态控制。</strong> capability 必须 published，且 caller token 的 <code>permissions.mcp.allowedCapabilities</code> 必须包含目标能力。</li>
+            <li><strong>然后限流。</strong> 限流 key 是 <code>&lt;callerAgentId&gt;:&lt;capabilityId&gt;</code>，按分钟和按天双窗口控制。</li>
+            <li><strong>再做输入校验。</strong> 内置能力有 schema，普通能力也至少要是 object，必要时还会看 binding 里的 schema。</li>
+            <li><strong>最后反向调用 provider。</strong> Gateway 从在线实例里选一个匹配的 provider，发 <code>capability.invoke.request</code>，等 result / error。</li>
+            <li><strong>全程写审计。</strong> 不存 raw token，默认也不存 raw input，只记摘要、来源、耗时、错误码和 trace。</li>
+          </ul>
+        </div>
+
+        <div class="flow">
+          <span class="tag">交互示例</span>
+          <div class="example">
+            <div class="head">Caller 发起调用</div>
+<pre>POST /api/v1/capabilities/middleware.kb.query/invoke
+Authorization: Bearer &lt;caller-runtime-token&gt;
+Content-Type: application/json
+
+{
+  "prompt": "Redis connected_clients 快速上涨如何排查？",
+  "middlewareType": "redis",
+  "environment": "staging",
+  "timeoutMs": 3600000
+}</pre>
+          </div>
+
+          <div class="example" style="margin-top: 12px;">
+            <div class="head">Gateway 反向发给 provider</div>
+<pre>{
+  "type": "capability.invoke.request",
+  "invocationId": "inv_example_001",
+  "correlationId": "corr_example_001",
+  "capabilityId": "middleware.kb.query",
+  "providerAgentId": "openclaw-custom-b",
+  "providerSkillName": "middleware-kb-query-demo",
+  "input": {
+    "prompt": "Redis connected_clients 快速上涨如何排查？"
+  }
+}</pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid3" style="margin-top: 18px;">
+        <div class="card">
+          <h3>鉴权</h3>
+          <ul>
+            <li>admin token 只管管理面。</li>
+            <li>caller token 才能进 runtime 调用面。</li>
+            <li>provider registration token 只给 <code>/ws</code> 注册和 heartbeat。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>流控</h3>
+          <ul>
+            <li>能力级别按 caller + capability 双维限流。</li>
+            <li>runtime agent message / ACP 也有独立 scope 与 rate limit。</li>
+            <li>超过限制时返回稳定错误码并落审计。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>协议</h3>
+          <ul>
+            <li>调用方看的是统一 REST 入口。</li>
+            <li>Gateway 和 provider 之间用 WebSocket frame。</li>
+            <li>请求/响应靠 correlationId 绑定，避免串单。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout" style="margin-top: 16px;">
+        如果你把“client”理解成普通调用方，那么主线就是 <strong>REST 授权 → 限流 → 选 provider → WS 反向调用 → 审计</strong>。<br />
+        如果你把“client”理解成 agent 间消息调用，则还会多一层 <code>permissions.agentMessages</code> 的独立开关和 target allowlist。
+      </div>
+    </section>
+
+    <section id="console" class="panel section">
+      <h2>3) 管理台的关键功能</h2>
+      <p class="small">它不是单纯的“看板”，更像 Gateway 的控制面入口。</p>
+
+      <div class="section-grid">
+        <div class="flow">
+          <span class="tag">核心视图</span>
+          <ul>
+            <li><strong>运行态总览：</strong>在线 / 离线实例、最近实例、访问边界、能力、审计、发布状态的概览入口。</li>
+            <li><strong>访问与 Token：</strong> provider token 轮换、caller key 创建 / 编辑 / 吊销 / 删除、scope、限流、过期时间。</li>
+            <li><strong>能力开放：</strong> capability catalog、provider 状态、readiness、call path、owner、risk、timeout、审计策略。</li>
+            <li><strong>调用审计：</strong> 调用轨迹、错误码、fallback、耗时、输入输出摘要。</li>
+            <li><strong>实例运维：</strong> 实例详情、消息记录、会话、心跳、后端类型、技能目录。</li>
+            <li><strong>发布驾驶舱 / 诊断：</strong> 版本、manifest、证据、故障上下文和建议下一步。</li>
+          </ul>
+        </div>
+
+        <div class="flow">
+          <span class="tag">典型交互</span>
+          <ul>
+            <li>登录后先打开 <code>/ui/ws</code>，发送 auth 帧。</li>
+            <li>收到 <code>auth.ok</code> 后，bootstrap 首屏实例和离线阈值。</li>
+            <li>Token 变更不是直接提交，而是先 preflight，再确认，再落库。</li>
+            <li>provider token 轮换会明确提示影响范围：registration、message forwarding、agent direct message。</li>
+            <li>高安全模式下，不展示历史 token 明文，只保留 fingerprint。</li>
+          </ul>
+
+          <div class="example">
+            <div class="head">控制台登录与实时通道</div>
+<pre>{ "type": "auth", "token": "&lt;gateway-admin-token&gt;" }
+
+// 成功后服务端推送
+{ "type": "auth.ok" }
+{ "type": "bootstrap", "payload": { "instances": [...], "offlineThresholdMs": 30000 } }
+{ "type": "instance.updated", "payload": {...} }
+{ "type": "instance.offline", "payload": {...} }</pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-top: 18px;">
+        <div class="card">
+          <h3>管理台真正负责的事</h3>
+          <ul>
+            <li>管谁能进：admin / caller / provider 三类 token 分离。</li>
+            <li>管谁能看：能力目录、实例、审计、发布状态。</li>
+            <li>管谁能用：scope、allowedTargets、published 状态、rate limit。</li>
+            <li>管出问题后怎么找：diagnostics + audit + message transcripts。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>最值得记住的边界</h3>
+          <ul>
+            <li>管理台只是控制面，不是 runtime 身份来源。</li>
+            <li>provider contract 的 allowedCallers 是元数据，最终授权仍以 caller token 为准。</li>
+            <li>普通用户看不到 raw token，审计默认也不存 raw input。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="sources" class="panel section">
+      <h2>参考文件</h2>
+      <p class="small">这页不是拍脑袋写的，主要对齐了以下代码和文档。</p>
+      <div class="grid3">
+        <div class="card">
+          <h3>协议与类型</h3>
+          <ul>
+            <li><code>src/shared/protocol.ts</code></li>
+            <li><code>src/capability/registry.ts</code></li>
+            <li><code>src/capability/policy.ts</code></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>provider 侧</h3>
+          <ul>
+            <li><code>src/channel-host/index.ts</code></li>
+            <li><code>src/plugin/registration-client.ts</code></li>
+            <li><code>src/plugin/index.ts</code></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Gateway / 控制台</h3>
+          <ul>
+            <li><code>src/gateway/app.ts</code></li>
+            <li><code>docs/gateway-console-interactions.md</code></li>
+            <li><code>docs/能力注册与可控调用交互流程技术说明.md</code></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <footer class="panel footer">
+      <div>这是一页轻量版梳理：<strong>provider 注册 → caller 调用 → 管理台运维</strong>。</div>
+      <div>如果你要，我下一步可以继续把它扩成“架构图版”或者“给老板汇报版”。</div>
+    </footer>
+  </div>
+</body>
+</html>
